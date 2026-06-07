@@ -1,0 +1,261 @@
+openapi: 3.0.3
+info:
+  title: Aurora VPN Control-Plane API
+  version: 0.1.0
+  description: >
+    Control-plane API for the Aurora VPN service. Handles authentication,
+    subscriptions, device registration, and WireGuard config issuance.
+    Private WireGuard keys are generated on the client and never sent here.
+servers:
+  - url: http://localhost:8080
+    description: Local development
+security:
+  - bearerAuth: []
+paths:
+  /healthz:
+    get:
+      summary: Liveness probe
+      security: []
+      responses:
+        "200": { description: OK }
+  /readyz:
+    get:
+      summary: Readiness probe (checks DB)
+      security: []
+      responses:
+        "200": { description: Ready }
+        "503": { description: Not ready }
+
+  /v1/auth/register:
+    post:
+      summary: Register a new account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/AuthResponse" } } } }
+        "409": { description: Email already registered }
+
+  /v1/auth/login:
+    post:
+      summary: Authenticate; returns tokens (requires totp_code if 2FA enabled)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+                totp_code: { type: string }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AuthResponse" } } } }
+        "401": { description: Invalid credentials or 2FA required/invalid }
+
+  /v1/auth/refresh:
+    post:
+      summary: Rotate refresh token for a new token pair
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TokenPair" } } } }
+        "401": { description: Invalid or expired refresh token }
+
+  /v1/auth/logout:
+    post:
+      summary: Revoke a refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        "200": { description: Logged out }
+
+  /v1/me:
+    get:
+      summary: Current user profile
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+
+  /v1/account:
+    delete:
+      summary: Delete account and all associated data (GDPR)
+      responses:
+        "200": { description: Deleted }
+
+  /v1/2fa/setup:
+    post:
+      summary: Begin TOTP enrollment; returns secret and otpauth URI
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  secret: { type: string }
+                  otpauth_uri: { type: string }
+
+  /v1/2fa/verify:
+    post:
+      summary: Confirm a TOTP code and enable 2FA
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        "200": { description: 2FA enabled }
+
+  /v1/plans:
+    get:
+      summary: List active subscription plans
+      security: []
+      responses:
+        "200": { description: OK }
+
+  /v1/subscription:
+    get:
+      summary: Get the caller's active subscription (or null)
+      responses:
+        "200": { description: OK }
+
+  /v1/servers:
+    get:
+      summary: List available VPN servers (ordered by load)
+      responses:
+        "200": { description: OK }
+
+  /v1/devices:
+    get:
+      summary: List the caller's devices
+      responses:
+        "200": { description: OK }
+    post:
+      summary: Register a device with its WireGuard public key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [public_key]
+              properties:
+                name: { type: string }
+                platform: { type: string }
+                public_key: { type: string, description: "WireGuard public key (base64)" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Device" } } } }
+        "403": { description: Device limit reached }
+
+  /v1/devices/{deviceID}:
+    delete:
+      summary: Remove a device
+      parameters:
+        - in: path
+          name: deviceID
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Deleted }
+
+  /v1/devices/{deviceID}/config:
+    post:
+      summary: Issue a WireGuard config for a device on a chosen server
+      parameters:
+        - in: path
+          name: deviceID
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [server_id]
+              properties:
+                server_id: { type: string, format: uuid }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  server_id: { type: string }
+                  allocated_ip: { type: string }
+                  config: { type: string, description: "wg-quick config; client fills in PrivateKey" }
+        "402": { description: No active subscription }
+
+  /v1/webhooks/stripe:
+    post:
+      summary: Stripe billing webhook (signature-verified)
+      security: []
+      responses:
+        "200": { description: Accepted }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        totp_enabled: { type: boolean }
+        role: { type: string }
+    TokenPair:
+      type: object
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        expires_at: { type: string, format: date-time }
+        token_type: { type: string, example: Bearer }
+    AuthResponse:
+      type: object
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        token: { $ref: "#/components/schemas/TokenPair" }
+    Device:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        platform: { type: string }
+        public_key: { type: string }

@@ -1,0 +1,23 @@
+# Env / secrets
+.env
+*.local
+
+# Go
+/backend/bin/
+*.test
+*.out
+coverage.*
+
+# Build artifacts
+/dist/
+/tmp/
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Flutter (client, next phase)
+client/.dart_tool/
+client/build/
+client/.flutter-plugins*

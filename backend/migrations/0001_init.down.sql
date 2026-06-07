@@ -1,0 +1,8 @@
+DROP TABLE IF EXISTS webhook_events;
+DROP TABLE IF EXISTS wireguard_peers;
+DROP TABLE IF EXISTS devices;
+DROP TABLE IF EXISTS vpn_servers;
+DROP TABLE IF EXISTS subscriptions;
+DROP TABLE IF EXISTS refresh_tokens;
+DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS plans;
